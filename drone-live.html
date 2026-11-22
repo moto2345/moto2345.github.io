@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1824">
+<title>밀양 드론 실시간 동선</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{
+  --bg:#0E1824; --sheet:#152232; --line:#26374C; --ink:#EAF0F7; --muted:#8FA0B4;
+  --accent:#4FB8FF; --time:#FFB35C; --done:#3DD68C; --warn:#FF6F61;
+  --font:"Pretendard",-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+.app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#map{height:100%;width:100%;background:#dfe6ec}
+.mapwrap{position:relative;min-height:0}
+
+/* 지도 위 버튼 */
+.fab{position:absolute;right:12px;z-index:500;display:flex;flex-direction:column;gap:8px;top:calc(12px + env(safe-area-inset-top))}
+.fab button{width:46px;height:46px;border-radius:14px;border:0;background:var(--sheet);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.35);font-size:11px;font-weight:700;line-height:1.1}
+.fab button.on{background:var(--accent);color:#04131F}
+.topbar{position:absolute;left:12px;right:70px;z-index:500;top:calc(12px + env(safe-area-inset-top));background:rgba(21,34,50,.94);border-radius:14px;padding:9px 12px;box-shadow:0 2px 10px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:2px}
+.topbar b{font-size:14px}
+.topbar span{font-size:12px;color:var(--muted)}
+.gps{font-size:11px;font-weight:700}
+.gps.ok{color:var(--done)} .gps.no{color:var(--warn)}
+
+/* 바텀 시트 */
+.sheet{background:var(--sheet);border-top:1px solid var(--line);border-radius:18px 18px 0 0;margin-top:-14px;position:relative;z-index:600;padding:8px 14px calc(14px + env(safe-area-inset-bottom));max-height:52vh;overflow-y:auto}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 8px}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;border:1px solid var(--line);background:transparent;border-radius:10px;padding:8px 0;font-size:13px;font-weight:700;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pane{display:none;flex-direction:column;gap:10px}
+.pane.show{display:flex}
+
+.next-h{display:flex;align-items:center;gap:10px}
+.badge{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;flex:0 0 auto}
+.nh-name{font-size:17px;font-weight:800}
+.nh-time{font-size:13px;color:var(--time);font-weight:700}
+.dist{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.dist div{background:var(--bg);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column}
+.dist small{font-size:11px;color:var(--muted)}
+.dist b{font-size:16px;font-variant-numeric:tabular-nums}
+.pill{font-size:12.5px;font-weight:700;padding:7px 10px;border-radius:9px}
+.pill.ok{background:rgba(61,214,140,.14);color:var(--done)}
+.pill.late{background:rgba(255,111,97,.15);color:var(--warn)}
+.pill.info{background:rgba(79,184,255,.12);color:var(--accent)}
+.launch{font-size:13px;background:var(--bg);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:3px}
+.launch b{font-size:11.5px;color:var(--accent)}
+.launch .hi{color:var(--time)}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:transparent;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;min-height:40px}
+.btn.kakao{background:#FEE500;color:#191600;border-color:#FEE500}
+.btn.tmap{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.main{background:var(--accent);color:#04131F;border-color:var(--accent)}
+.btn.warn{color:var(--warn);border-color:var(--warn)}
+
+.spots{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sp{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;padding:9px 10px;border-top:1px solid var(--line)}
+.sp:first-child{border-top:0}
+.chk{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);background:transparent;display:grid;place-items:center;padding:0}
+.chk svg{width:20px;height:20px;stroke:var(--line);stroke-width:3;fill:none}
+.chk[aria-pressed="true"]{background:var(--done);border-color:var(--done)}
+.chk[aria-pressed="true"] svg{stroke:#04131F}
+.sp-n{font-size:14px;font-weight:700}
+.sp-m{font-size:12px;color:var(--muted)}
+.vr{font-size:11.5px;font-weight:700;padding:4px 7px;border-radius:7px;white-space:nowrap}
+.vr.in{background:rgba(61,214,140,.14);color:var(--done)}
+.vr.out{background:rgba(255,111,97,.15);color:var(--warn)}
+.vr.na{color:var(--muted)}
+
+.hublist{display:flex;flex-direction:column;gap:6px}
+.hl{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;background:var(--bg);border-radius:12px;padding:9px 10px;border:1px solid transparent;text-align:left}
+.hl.cur{border-color:var(--accent)}
+.hl .badge{width:30px;height:30px;font-size:14px;border-radius:9px}
+.hl b{font-size:14px}
+.hl span{font-size:12px;color:var(--muted)}
+.hl em{font-style:normal;font-size:12px;font-weight:700;color:var(--muted)}
+.hl.done em{color:var(--done)}
+.set{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.set p{margin:0;color:var(--muted);font-size:12px}
+.rules{font-size:12px;color:var(--warn);background:rgba(255,111,97,.1);border-radius:10px;padding:9px 11px;line-height:1.6}
+
+.banner{position:fixed;left:12px;right:70px;z-index:900;top:calc(78px + env(safe-area-inset-top));background:var(--done);color:#04131F;border-radius:14px;padding:12px 14px;font-weight:800;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.4);display:none;gap:10px;align-items:center;justify-content:space-between}
+.banner.show{display:flex}
+.banner button{border:0;background:#04131F;color:#fff;border-radius:9px;padding:8px 12px;font-weight:700;font-size:13px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;z-index:1000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+
+/* 지도 마커 */
+.pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 12px var(--font);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pin.done{background:#1FA86A !important}
+.pin.edit{outline:3px dashed #FFB35C;outline-offset:2px}
+.tri{width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid #F28C1C;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.hubtag{background:#fff;color:#0E1824;font:800 12px var(--font);padding:2px 6px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.4);white-space:nowrap}
+.me{width:18px;height:18px;border-radius:50%;background:#1E88FF;border:3px solid #fff;box-shadow:0 0 0 6px rgba(30,136,255,.25)}
+.leaflet-popup-content{font-family:var(--font);font-size:13px;margin:10px 12px}
+.leaflet-popup-content b{font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none !important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap">
+    <div id="map" aria-label="지도"></div>
+    <div class="topbar">
+      <b>밀양 드론 실시간 동선</b>
+      <span><span class="gps no" id="gps">위치 꺼짐</span> · <span id="prog">0/18 촬영</span> · <span id="clock">--:--</span></span>
+    </div>
+    <div class="fab">
+      <button type="button" id="bLoc" aria-label="내 위치 켜기">위치<br>켜기</button>
+      <button type="button" id="bFollow" aria-label="내 위치 따라가기">따라<br>가기</button>
+      <button type="button" id="bAll" aria-label="전체 보기">전체</button>
+    </div>
+  </div>
+
+  <section class="sheet" aria-label="안내">
+    <div class="grab"></div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="next" aria-selected="true">다음 거점</button>
+      <button type="button" role="tab" data-tab="list" aria-selected="false">전체 일정</button>
+      <button type="button" role="tab" data-tab="set" aria-selected="false">설정</button>
+    </div>
+    <div class="pane show" id="p-next"></div>
+    <div class="pane" id="p-list"><div class="hublist" id="hublist"></div></div>
+    <div class="pane" id="p-set">
+      <div class="set">
+        <div class="rules">눈으로 보이는 범위(약 1km) 안에서만 · 일몰 17:15 이후 비행 금지 · 사람·운행 열차 위 비행 금지 · 고도 150m 미만(산 위 이륙 시 발아래 지면 기준)</div>
+        <b>화면 켜두기</b>
+        <p>촬영하는 동안 화면이 꺼지지 않게 해요. 화면이 꺼지면 위치 추적도 멈춰요.</p>
+        <div class="row"><button type="button" class="btn" id="bWake">화면 켜두기 켜기</button></div>
+        <b>촬영지 위치 수정</b>
+        <p>핀 위치는 주소를 바탕으로 추정한 값이에요. 수정 모드를 켜고 핀을 끌어 실제 위치로 옮기면 이 휴대폰에 저장돼요.</p>
+        <div class="row">
+          <button type="button" class="btn" id="bEdit">핀 수정 모드 켜기</button>
+          <button type="button" class="btn" id="bHere">다음 촬영지를 현재 위치로</button>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" id="bExport">수정한 좌표 복사</button>
+          <button type="button" class="btn warn" id="bResetPins">핀 위치 원래대로</button>
+        </div>
+        <b>이동 경로</b>
+        <p id="trackInfo">기록 없음</p>
+        <div class="row"><button type="button" class="btn warn" id="bClearTrack">경로 지우기</button></div>
+        <b>기록 초기화</b>
+        <p>촬영 체크와 도착 시각을 모두 지워요. 두 번 눌러야 실행돼요.</p>
+        <div class="row"><button type="button" class="btn warn" id="bReset">체크·도착 기록 초기화</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="banner" id="banner"><span id="bannerTxt"></span><button type="button" id="bannerBtn">확인</button></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ===== 데이터 ===== */
+const SPOTS = {
+  1:{name:"얼음골케이블카",q:"얼음골케이블카",addr:"경남 밀양시 산내면 얼음골로 241",warn:"케이블 라인 가까이 비행 금지"},
+  2:{name:"국립밀양등산학교",q:"국립밀양등산학교",addr:"경남 밀양시 산내면 산내로 1647-1",warn:"교육생이 있으면 상공 비행 피하기"},
+  3:{name:"우리아이마음숲놀이터",addr:"경남 밀양시 단장면 구천리 305-1"},
+  4:{name:"단장면 허씨고가",addr:"경남 밀양시 단장면 단장1길 57",warn:"사람이 사는 집, 마당 저공비행 금지"},
+  5:{name:"선샤인밀양테마파크",addr:"경남 밀양시 단장면 관광단지로 78",warn:"운영사무실에 먼저 알리기 · 월요일 휴무"},
+  6:{name:"혜산서원",addr:"경남 밀양시 산외면 다원1리길 17-18"},
+  7:{name:"월연정",addr:"경남 밀양시 용평로 330-7"},
+  8:{name:"오연정",addr:"경남 밀양시 용평로 477-17"},
+  9:{name:"밀양아리랑우주천문대",q:"밀양아리랑우주천문대",addr:"경남 밀양시 밀양대공원로 86"},
+  10:{name:"아리랑대공원 어린이놀이터",q:"밀양아리랑대공원",addr:"경남 밀양시 교동 492",warn:"아이들 머리 위 비행 금지"},
+  11:{name:"선비문화체험관",addr:"경남 밀양시 부북면 예림서원로 130-10"},
+  12:{name:"청운리 안씨고가",addr:"경남 밀양시 부북면 청운2길 20-9",warn:"20-11 안세환 가옥과 혼동 주의"},
+  13:{name:"삼랑진역 급수탑",q:"삼랑진역 급수탑",addr:"경남 밀양시 삼랑진읍 송지리 156-1",warn:"선로 상공 비행 금지"},
+  14:{name:"삼랑진철교",q:"삼랑진철교",addr:"경남 밀양시 삼랑진읍 삼랑리",warn:"운행 열차 위 비행 금지"},
+  15:{name:"밀양아리랑오토캠핑장",q:"밀양아리랑오토캠핑장",addr:"경남 밀양시 하남읍 백산리 474-32",warn:"텐트 위 저공비행 자제"},
+  16:{name:"영남루",q:"밀양 영남루",addr:"경남 밀양시 중앙로 324",warn:"국보 · 촬영허가 필수"},
+  17:{name:"달빛쌈지공원",addr:"경남 밀양시 내일중앙1길 21-29"},
+  18:{name:"영남루 별빛정원",q:"영남루 별빛정원",addr:"경남 밀양시 중앙로 324 일원",warn:"관람객 위 비행 금지 · 일몰 후 드론은 야간 특별승인 시만"}
+};
+/* 추정 좌표 — 설정에서 수정 가능 */
+const LL0 = {1:[35.572,128.975],2:[35.583,128.952],3:[35.540,128.945],4:[35.507,128.866],5:[35.497,128.842],6:[35.515,128.800],7:[35.4978,128.7905],8:[35.503,128.771],9:[35.505,128.763],10:[35.5043,128.7612],11:[35.507,128.727],12:[35.525,128.705],13:[35.4025,128.8425],14:[35.382,128.836],15:[35.378,128.720],16:[35.4917,128.7572],17:[35.4942,128.7586],18:[35.4925,128.7590]};
+const PLAN = [
+  {id:"A",name:"산내 얼음골",s:"07:30",e:"08:20",spots:[1,2],launch:"케이블카 하부승강장 전용주차장",lq:"얼음골케이블카"},
+  {id:"B",name:"표충사 계곡",s:"08:45",e:"09:05",spots:[3],launch:"숲놀이터 전용주차장",lq:"경남 밀양시 단장면 구천리 305-1"},
+  {id:"C",name:"단장리 마을",s:"09:20",e:"09:40",spots:[4],launch:"마을 입구 주차 후 도보",lq:"경남 밀양시 단장면 단장1길 57"},
+  {id:"D",name:"선샤인밀양테마파크",s:"10:00",e:"10:50",spots:[5],launch:"단지 중앙 (7컷 한 번에)",lq:"경남 밀양시 단장면 관광단지로 78"},
+  {id:"E",name:"단장천·밀양강 합류부",s:"11:00",e:"11:40",spots:[7,6],launch:"월연정 입구",lq:"밀양 월연정",high:"월연대 마당 (월연정 가장 높은 건물)",hp:[[35.4985,128.7895,"월연대"]]},
+  {id:"F",name:"교동 아리랑대공원",s:"13:00",e:"13:45",spots:[8,9,10],launch:"천문대 무료주차장",lq:"밀양아리랑우주천문대",high:"추화산 봉수대 (주차 가능, 정상 높이는 현장 확인)",hp:[[35.5005,128.7748,"추화산 봉수대"]]},
+  {id:"G",name:"영남루 일대",s:"13:50",e:"14:20",spots:[16,17],launch:"삼문동 둔치 (수면 반영 컷)",lq:"밀양강둔치근린공원",high:"달빛쌈지공원 (시내 가장 높은 전망 지점)",hp:[[35.4942,128.7586,"달빛쌈지공원"]]},
+  {id:"H",name:"부북 예림서원",s:"14:35",e:"15:15",spots:[11,12],launch:"예림서원 주차장",lq:"밀양 예림서원"},
+  {id:"I",name:"삼랑진 낙동강",s:"15:50",e:"16:30",spots:[13,14],launch:"삼랑진철교 입구 공터",lq:"삼랑진철교",high:"낙동강철교전망대 (김해 생림면, 15m, 09:00–18:00)",hp:[[35.378,128.838,"낙동강철교전망대"]]},
+  {id:"J",name:"하남 낙동강 노을",s:"16:50",e:"17:15",spots:[15],launch:"캠핑장 강변 쪽",lq:"밀양아리랑오토캠핑장"},
+  {id:"K",name:"영남루 야경 (지상)",s:"18:00",e:"19:00",spots:[18],launch:"영남루 주차장 → 도보, 지상 촬영",lq:"밀양 영남루",ground:true}
+];
+const COLOR = {A:"#2F7CF6",B:"#0FA67A",C:"#8B5CF6",D:"#E8930C",E:"#E0458F",F:"#0AA5C2",G:"#E5484D",H:"#6DAA12",I:"#5B5FE0",J:"#F2711C",K:"#64748B"};
+const CIRC = ["","①","②","③","④","⑤","⑥","⑦","⑧","⑨","⑩","⑪","⑫","⑬","⑭","⑮","⑯","⑰","⑱"];
+const SUNSET = "17:15";
+const VLOS = 1000;          // 가시권 반경(m)
+const ARRIVE_R = 300;       // 도착 판정 반경(m)
+
+/* ===== 저장 ===== */
+const KEY = "miryang-drone-live-v1";
+let S = {spots:{}, arrive:{}, coords:{}, track:[]};
+try{ const r = JSON.parse(localStorage.getItem(KEY)||"null"); if(r) S = Object.assign(S, r); }catch(e){}
+let saveT=null;
+function save(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("저장 공간이 부족해요. 경로를 지워 주세요"); } }, 300); }
+
+/* ===== 도우미 ===== */
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LL = n => S.coords[n] || LL0[n];
+const toMin = t=>{const [h,m]=t.split(":").map(Number);return h*60+m;};
+const fmt = m=>{m=Math.round(m); m=((m%1440)+1440)%1440; return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");};
+const nowMin = ()=>{const d=new Date();return d.getHours()*60+d.getMinutes()+d.getSeconds()/60;};
+const hm = ()=>fmt(nowMin());
+function dist(a,b){ const R=6371000, r=Math.PI/180; const dLa=(b[0]-a[0])*r, dLo=(b[1]-a[1])*r; const x=Math.sin(dLa/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
+function bearing(a,b){ const r=Math.PI/180; const y=Math.sin((b[1]-a[1])*r)*Math.cos(b[0]*r); const x=Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r); const d=(Math.atan2(y,x)/r+360)%360; return ["북","북동","동","남동","남","남서","서","북서"][Math.round(d/45)%8]; }
+const km = m=> m>=1000 ? (m/1000).toFixed(1)+"km" : Math.round(m)+"m";
+function center(h){ const p=h.spots.map(LL); return [p.reduce((a,x)=>a+x[0],0)/p.length, p.reduce((a,x)=>a+x[1],0)/p.length]; }
+const hubDone = h=>h.spots.filter(n=>S.spots[n]).length;
+const nextHub = ()=>PLAN.find(h=>hubDone(h)<h.spots.length)||null;
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),2200);}
+const kakao = q=>"https://map.kakao.com/link/search/"+encodeURIComponent(q);
+const tmap = q=>"tmap://search?name="+encodeURIComponent(q);
+function copy(txt,msg){ try{ navigator.clipboard.writeText(txt).then(()=>toast(msg),()=>fb()); }catch(e){ fb(); } function fb(){ try{const ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();toast(msg);}catch(e){toast("복사가 안 돼요");} } }
+
+/* ===== 지도 ===== */
+const map = L.map("map",{zoomControl:false,attributionControl:true}).setView([35.48,128.82],11);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+const planLayer = L.layerGroup().addTo(map);
+const trackLine = L.polyline([], {color:"#1E88FF",weight:4,opacity:.75}).addTo(map);
+let me=null, meAcc=null, meVlos=null, pos=null, follow=false, editMode=false;
+const markers = {};
+
+function drawPlan(){
+  planLayer.clearLayers();
+  for(const k in markers) delete markers[k];
+  const nh = nextHub();
+  L.polyline(PLAN.map(center),{color:"#334155",weight:2,dashArray:"6 6",opacity:.7}).addTo(planLayer);
+  PLAN.forEach(h=>{
+    const c = center(h), col = COLOR[h.id];
+    const r = Math.max(...h.spots.map(n=>dist(c,LL(n)))) + 180;
+    L.circle(c,{radius:r,color:col,weight:nh&&nh.id===h.id?3:1.5,fillColor:col,fillOpacity:.12,dashArray:h.ground?"5 5":null}).addTo(planLayer)
+      .on("click",()=>focusHub(h.id));
+    L.marker([c[0]+r/111000, c[1]],{icon:L.divIcon({className:"",html:'<div class="hubtag" style="color:'+col+'">'+h.id+' '+esc(h.name.split(" ")[0])+'</div>',iconSize:null,iconAnchor:[20,18]}),interactive:false}).addTo(planLayer);
+    (h.hp||[]).forEach(q=>{
+      L.marker([q[0],q[1]],{icon:L.divIcon({className:"",html:'<div class="tri"></div>',iconSize:[18,16],iconAnchor:[9,14]})})
+        .bindPopup('<b>▲ 고지대 이륙 후보</b><br>'+esc(q[2])+'<br><a href="'+kakao(q[2]==="낙동강철교전망대"?"낙동강철교전망대":"밀양 "+q[2])+'" target="_blank" rel="noopener">카카오맵</a>').addTo(planLayer);
+    });
+    h.spots.forEach(n=>{
+      const done=!!S.spots[n];
+      const m = L.marker(LL(n),{draggable:editMode,icon:L.divIcon({className:"",html:'<div class="pin'+(done?' done':'')+(editMode?' edit':'')+'" style="background:'+col+'">'+(done?'✓':n)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})});
+      m.bindPopup(()=>popupHTML(n,h));
+      m.on("dragend",e=>{ const p=e.target.getLatLng(); S.coords[n]=[+p.lat.toFixed(6),+p.lng.toFixed(6)]; save(); toast(CIRC[n]+" 위치를 저장했어요"); drawPlan(); renderAll(); });
+      m.addTo(planLayer); markers[n]=m;
+    });
+  });
+}
+function popupHTML(n,h){
+  const s=SPOTS[n], q=s.q||s.addr, d=pos?km(dist(pos,LL(n))):"";
+  return '<b>'+CIRC[n]+' '+esc(s.name)+'</b><br><span style="color:#64748B">'+h.id+' '+esc(h.name)+' · '+h.s+'–'+h.e+(d?' · 내 위치에서 '+d:'')+'</span>'+
+    (s.warn?'<br><span style="color:#D9433A">'+esc(s.warn)+'</span>':'')+
+    '<br><a href="'+tmap(q)+'" target="_blank" rel="noopener">티맵</a> · <a href="'+kakao(q)+'" target="_blank" rel="noopener">카카오맵</a> · <a href="#" data-pchk="'+n+'">'+(S.spots[n]?'체크 해제':'촬영 완료 체크')+'</a>';
+}
+document.addEventListener("click",e=>{ const a=e.target.closest("[data-pchk]"); if(a){ e.preventDefault(); toggleSpot(+a.dataset.pchk); map.closePopup(); } });
+
+function fitAll(){ const b=L.latLngBounds(Object.keys(LL0).map(n=>LL(+n))); if(pos) b.extend(pos); map.fitBounds(b,{padding:[30,30]}); }
+function focusHub(id){ const h=PLAN.find(x=>x.id===id); const b=L.latLngBounds(h.spots.map(LL)); (h.hp||[]).forEach(q=>b.extend([q[0],q[1]])); if(pos && dist(pos,center(h))<3000) b.extend(pos); map.fitBounds(b.pad(0.6),{maxZoom:16}); follow=false; $("#bFollow").classList.remove("on"); }
+
+/* ===== 위치 ===== */
+let watchId=null;
+function startGPS(){
+  if(!("geolocation" in navigator)){ toast("이 브라우저는 위치를 지원하지 않아요"); return; }
+  if(location.protocol!=="https:" && location.hostname!=="localhost" && location.protocol!=="file:"){ toast("https 주소에서 열어야 위치가 켜져요"); }
+  watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
+  $("#bLoc").classList.add("on"); $("#bLoc").innerHTML="위치<br>끄기";
+  follow=true; $("#bFollow").classList.add("on");
+  $("#gps").textContent="위치 찾는 중…"; $("#gps").className="gps no";
+}
+function stopGPS(){
+  if(watchId!==null) navigator.geolocation.clearWatch(watchId); watchId=null;
+  $("#bLoc").classList.remove("on"); $("#bLoc").innerHTML="위치<br>켜기";
+  $("#gps").textContent="위치 꺼짐"; $("#gps").className="gps no";
+}
+function onPosErr(err){
+  const msg = err.code===1 ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요" : "위치를 찾지 못했어요. 하늘이 트인 곳에서 다시 시도하세요";
+  $("#gps").textContent = err.code===1?"권한 없음":"신호 약함"; $("#gps").className="gps no"; toast(msg);
+}
+function onPos(p){
+  pos=[p.coords.latitude,p.coords.longitude];
+  const acc=p.coords.accuracy||0;
+  $("#gps").textContent="위치 켜짐 ±"+Math.round(acc)+"m"; $("#gps").className="gps ok";
+  if(!me){
+    me=L.marker(pos,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);
+    meAcc=L.circle(pos,{radius:acc,color:"#1E88FF",weight:1,fillOpacity:.08,interactive:false}).addTo(map);
+    meVlos=L.circle(pos,{radius:VLOS,color:"#1E88FF",weight:2,dashArray:"8 6",fill:false,interactive:false}).addTo(map);
+    meVlos.bindTooltip("가시권 1km",{permanent:false});
+  } else { me.setLatLng(pos); meAcc.setLatLng(pos).setRadius(acc); meVlos.setLatLng(pos); }
+  if(follow) map.setView(pos, Math.max(map.getZoom(),14));
+  /* 경로 기록: 25m 이상 움직였을 때만, 정확도 100m 이내 */
+  const last=S.track[S.track.length-1];
+  if(acc<=100 && (!last || dist(last,pos)>=25)){ S.track.push([+pos[0].toFixed(6),+pos[1].toFixed(6),Date.now()]); if(S.track.length>6000) S.track.shift(); trackLine.addLatLng(pos); save(); }
+  checkArrival();
+  renderNext(); renderTrackInfo();
+}
+
+/* ===== 도착 감지 ===== */
+let bannerHub=null;
+function checkArrival(){
+  if(!pos) return;
+  const h=nextHub(); if(!h || S.arrive[h.id]) return;
+  const near = dist(pos,center(h))<=ARRIVE_R+200 || h.spots.some(n=>dist(pos,LL(n))<=ARRIVE_R) || (h.hp||[]).some(q=>dist(pos,[q[0],q[1]])<=ARRIVE_R);
+  if(near){
+    S.arrive[h.id]=hm(); save();
+    bannerHub=h.id;
+    $("#bannerTxt").textContent=h.id+" "+h.name+" 도착 "+S.arrive[h.id]+" · 촬영 시작하세요";
+    $("#banner").classList.add("show");
+    try{ navigator.vibrate && navigator.vibrate([200,100,200]); }catch(e){}
+    focusHub(h.id); renderAll();
+  }
+}
+$("#bannerBtn").addEventListener("click",()=>{$("#banner").classList.remove("show");});
+
+/* ===== 체크 ===== */
+function toggleSpot(n){
+  if(S.spots[n]){ delete S.spots[n]; toast(CIRC[n]+" 체크 해제"); }
+  else{
+    S.spots[n]=hm(); toast(CIRC[n]+" "+SPOTS[n].name+" 촬영 완료 "+S.spots[n]);
+    const h=PLAN.find(x=>x.spots.includes(n)); if(h && !S.arrive[h.id]) S.arrive[h.id]=S.spots[n];
+  }
+  save(); drawPlan(); renderAll();
+}
+
+/* ===== 화면 ===== */
+function paceInfo(h){
+  /* 다음 거점 기준 지연 계산: 도착 전이면 (지금 + 예상 이동) - 예정 시작 */
+  const now=nowMin();
+  let eta = now, travel=null;
+  if(!S.arrive[h.id] && pos){ const d=dist(pos,center(h)); travel = d*1.4/1000/40*60; eta = now+travel; }
+  const arrived = S.arrive[h.id] ? toMin(S.arrive[h.id]) : null;
+  const slip = (arrived ?? eta) - toMin(h.s);
+  return {eta, travel, slip};
+}
+function renderNext(){
+  const box=$("#p-next"), h=nextHub();
+  if(!h){ box.innerHTML='<div class="pill ok">18곳 모두 촬영 완료! 수고하셨어요.</div>'; return; }
+  const c=center(h), now=nowMin();
+  const d = pos ? dist(pos,c) : null;
+  const pi = paceInfo(h);
+  const inWindow = now>=360 && now<=1200;
+  let pace = "";
+  if(inWindow){
+    if(S.arrive[h.id]) pace = '<div class="pill '+(pi.slip>5?'late':'ok')+'">'+S.arrive[h.id]+' 도착 · 예정 '+h.s+' 대비 '+(pi.slip>0?'+'+Math.round(pi.slip)+'분':Math.round(-pi.slip)+'분 여유')+'</div>';
+    else if(pos) pace = '<div class="pill '+(pi.slip>5?'late':'ok')+'">예상 도착 '+fmt(pi.eta)+' · 예정 '+h.s+(pi.slip>5?' 보다 '+Math.round(pi.slip)+'분 늦어요':pi.slip<-5?' 보다 '+Math.round(-pi.slip)+'분 빨라요':' 정도로 맞아요')+'</div>';
+    else pace = '<div class="pill info">위치를 켜면 예상 도착 시각과 지연을 계산해요</div>';
+    /* 일몰 경고: J(노을) 전 거점에서 늦어지면 */
+    const J = PLAN.find(x=>x.id==="J");
+    if(PLAN.indexOf(h) < PLAN.indexOf(J) && pi.slip>0){
+      const jStart = toMin(J.s)+pi.slip;
+      if(jStart > toMin(SUNSET)-15) pace += '<div class="pill late">이대로면 J 노을 거점에 '+fmt(jStart)+' 도착 예상 (일몰 '+SUNSET+'). 남은 거점 하나를 줄이는 걸 고려하세요.</div>';
+    }
+  }
+  const spots = h.spots.map(n=>{
+    const s=SPOTS[n], done=!!S.spots[n];
+    let vr='<span class="vr na">위치 꺼짐</span>';
+    if(pos){ const dd=dist(pos,LL(n)); vr = dd<=VLOS ? '<span class="vr in">가시권 '+km(dd)+'</span>' : '<span class="vr out">'+km(dd)+'</span>'; }
+    return '<div class="sp"><button type="button" class="chk" data-chk="'+n+'" aria-pressed="'+done+'" aria-label="'+esc(s.name)+' 촬영 완료"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>'+
+      '<div><div class="sp-n">'+CIRC[n]+' '+esc(s.name)+'</div><div class="sp-m">'+(done?'촬영 완료 '+S.spots[n]:esc(s.warn||s.addr))+'</div></div>'+vr+'</div>';
+  }).join("");
+  box.innerHTML =
+    '<div class="next-h"><span class="badge" style="background:'+COLOR[h.id]+'">'+h.id+'</span><div><div class="nh-name">'+esc(h.name)+'</div><div class="nh-time">'+h.s+'–'+h.e+(S.arrive[h.id]?' · 도착 '+S.arrive[h.id]:'')+'</div></div></div>'+
+    '<div class="dist"><div><small>남은 거리</small><b>'+(d!==null?km(d):'—')+'</b></div><div><small>방향</small><b>'+(pos?bearing(pos,c):'—')+'</b></div><div><small>예상 이동</small><b>'+(pi.travel!==null?Math.max(1,Math.round(pi.travel))+'분':'—')+'</b></div></div>'+
+    pace+
+    '<div class="launch"><b>'+(h.ground?'촬영 방식':'이륙 포인트')+'</b>'+esc(h.launch)+(h.high?'<span class="hi">▲ 고지대 후보: '+esc(h.high)+'</span>':'')+'</div>'+
+    '<div class="row"><a class="btn tmap" href="'+tmap(h.lq)+'" target="_blank" rel="noopener" data-cq="'+esc(h.lq)+'">티맵 길찾기</a><a class="btn kakao" href="'+kakao(h.lq)+'" target="_blank" rel="noopener">카카오맵</a><button type="button" class="btn" data-focus="'+h.id+'">지도에서 보기</button></div>'+
+    '<div class="spots">'+spots+'</div>'+
+    (pos?'<div class="pill info">파란 점선 원이 내 위치 기준 가시권 1km예요. 원 밖 촬영지는 옮겨서 한 번 더 띄우세요.</div>':'');
+}
+function renderList(){
+  const nh=nextHub();
+  $("#hublist").innerHTML = PLAN.map(h=>{
+    const d=hubDone(h), all=h.spots.length, done=d===all;
+    return '<button type="button" class="hl'+(done?' done':'')+(nh&&nh.id===h.id?' cur':'')+'" data-focus="'+h.id+'"><span class="badge" style="background:'+COLOR[h.id]+'">'+h.id+'</span><div><b>'+esc(h.name)+'</b><br><span>'+h.s+'–'+h.e+(S.arrive[h.id]?' · 도착 '+S.arrive[h.id]:'')+' · '+h.spots.map(n=>CIRC[n]).join("")+'</span></div><em>'+(done?'완료':d+'/'+all)+'</em></button>';
+  }).join("");
+}
+function renderTrackInfo(){
+  let t=0; for(let i=1;i<S.track.length;i++) t+=dist(S.track[i-1],S.track[i]);
+  $("#trackInfo").textContent = S.track.length ? "기록한 지점 "+S.track.length+"개 · 이동 거리 약 "+km(t) : "기록 없음 (위치를 켜면 자동으로 기록돼요)";
+}
+function renderAll(){
+  const n=Object.keys(S.spots).length;
+  $("#prog").textContent=n+"/18 촬영";
+  $("#clock").textContent=hm();
+  renderNext(); renderList(); renderTrackInfo();
+}
+
+/* ===== 이벤트 ===== */
+document.addEventListener("click",e=>{
+  const c=e.target.closest("[data-chk]"); if(c){ toggleSpot(+c.dataset.chk); return; }
+  const f=e.target.closest("[data-focus]"); if(f){ focusHub(f.dataset.focus); return; }
+  const t=e.target.closest("[data-tab]");
+  if(t){ document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-selected",String(b===t))); document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("show",p.id==="p-"+t.dataset.tab)); return; }
+  const cq=e.target.closest("[data-cq]"); if(cq){ copy(cq.dataset.cq,"티맵을 여는 중이에요. 안 열리면 복사된 검색어를 붙여넣으세요"); }
+});
+$("#bLoc").addEventListener("click",()=> watchId===null ? startGPS() : stopGPS());
+$("#bFollow").addEventListener("click",()=>{ follow=!follow; $("#bFollow").classList.toggle("on",follow); if(follow&&pos) map.setView(pos,Math.max(map.getZoom(),14)); else if(follow) toast("위치를 먼저 켜 주세요"); });
+$("#bAll").addEventListener("click",()=>{ follow=false; $("#bFollow").classList.remove("on"); fitAll(); });
+map.on("dragstart",()=>{ if(follow){ follow=false; $("#bFollow").classList.remove("on"); } });
+
+$("#bEdit").addEventListener("click",()=>{ editMode=!editMode; $("#bEdit").textContent= editMode?"핀 수정 모드 끄기":"핀 수정 모드 켜기"; $("#bEdit").classList.toggle("main",editMode); drawPlan(); toast(editMode?"핀을 길게 눌러 끌면 위치가 바뀌어요":"핀 수정 모드를 껐어요"); });
+$("#bHere").addEventListener("click",()=>{
+  if(!pos){ toast("위치를 먼저 켜 주세요"); return; }
+  const h=nextHub(); if(!h) return;
+  const n=h.spots.find(x=>!S.spots[x]); S.coords[n]=[+pos[0].toFixed(6),+pos[1].toFixed(6)]; save(); drawPlan(); renderAll();
+  toast(CIRC[n]+" "+SPOTS[n].name+" 위치를 현재 위치로 바꿨어요");
+});
+$("#bExport").addEventListener("click",()=>{ const keys=Object.keys(S.coords); if(!keys.length){ toast("수정한 좌표가 없어요"); return; } copy(JSON.stringify(S.coords),"수정한 좌표 "+keys.length+"개를 복사했어요. Claude에게 붙여넣어 주세요"); });
+armed($("#bResetPins"),"한 번 더 누르면 원래 위치로",()=>{ S.coords={}; save(); drawPlan(); renderAll(); toast("핀 위치를 원래대로 돌렸어요"); });
+armed($("#bClearTrack"),"한 번 더 누르면 경로 삭제",()=>{ S.track=[]; trackLine.setLatLngs([]); save(); renderTrackInfo(); toast("경로를 지웠어요"); });
+armed($("#bReset"),"한 번 더 누르면 모두 지워져요",()=>{ S.spots={}; S.arrive={}; save(); drawPlan(); renderAll(); toast("체크·도착 기록을 지웠어요"); });
+function armed(btn,armText,fn){ const orig=btn.textContent; btn.addEventListener("click",()=>{ if(btn.dataset.arm){ delete btn.dataset.arm; btn.textContent=orig; clearTimeout(btn._t); fn(); return; } btn.dataset.arm="1"; btn.textContent=armText; btn._t=setTimeout(()=>{delete btn.dataset.arm;btn.textContent=orig;},3500); }); }
+
+let wake=null;
+$("#bWake").addEventListener("click",async()=>{
+  try{
+    if(wake){ await wake.release(); wake=null; $("#bWake").textContent="화면 켜두기 켜기"; $("#bWake").classList.remove("main"); return; }
+    wake = await navigator.wakeLock.request("screen");
+    $("#bWake").textContent="화면 켜두기 끄기"; $("#bWake").classList.add("main"); toast("화면이 꺼지지 않게 했어요");
+    wake.addEventListener("release",()=>{ wake=null; $("#bWake").textContent="화면 켜두기 켜기"; $("#bWake").classList.remove("main"); });
+  }catch(e){ toast("이 브라우저는 화면 켜두기를 지원하지 않아요"); }
+});
+document.addEventListener("visibilitychange",async()=>{ if(document.visibilityState==="visible" && $("#bWake").classList.contains("main") && !wake){ try{ wake=await navigator.wakeLock.request("screen"); }catch(e){} } });
+
+/* ===== 시작 ===== */
+trackLine.setLatLngs(S.track.map(t=>[t[0],t[1]]));
+drawPlan(); fitAll(); renderAll();
+setInterval(()=>{ $("#clock").textContent=hm(); renderNext(); }, 30000);
+</script>
+</body>
+</html>
