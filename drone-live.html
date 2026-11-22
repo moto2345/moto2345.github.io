@@ -88,6 +88,13 @@ a{color:inherit}
 .set p{margin:0;color:var(--muted);font-size:12px}
 .rules{font-size:12px;color:var(--warn);background:rgba(255,111,97,.1);border-radius:10px;padding:9px 11px;line-height:1.6}
 
+input.tok{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;font-size:14px}
+.share-st{font-size:12.5px;font-weight:700;padding:7px 10px;border-radius:9px;background:var(--bg);color:var(--muted)}
+.share-st.on{color:var(--done);background:rgba(61,214,140,.12)}
+.share-st.err{color:var(--warn);background:rgba(255,111,97,.12)}
+body.viewer .chk{pointer-events:none;opacity:.85}
+body.viewer #bLoc, body.viewer [data-tab="set"]{display:none}
+.vbar{font-size:12px;font-weight:700}
 .banner{position:fixed;left:12px;right:70px;z-index:900;top:calc(78px + env(safe-area-inset-top));background:var(--done);color:#04131F;border-radius:14px;padding:12px 14px;font-weight:800;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.4);display:none;gap:10px;align-items:center;justify-content:space-between}
 .banner.show{display:flex}
 .banner button{border:0;background:#04131F;color:#fff;border-radius:9px;padding:8px 12px;font-weight:700;font-size:13px}
@@ -133,6 +140,12 @@ a{color:inherit}
     <div class="pane" id="p-set">
       <div class="set">
         <div class="rules">눈으로 보이는 범위(약 1km) 안에서만 · 일몰 17:15 이후 비행 금지 · 사람·운행 열차 위 비행 금지 · 고도 150m 미만(산 위 이륙 시 발아래 지면 기준)</div>
+        <b>실시간 공유 (GitHub)</b>
+        <p>내 위치·도착·촬영 체크를 1분마다 GitHub 비공개 메모(Gist)에 올려요. 보기 주소를 받은 사람은 1~2분 늦게 같이 볼 수 있어요. 토큰은 이 휴대폰에만 저장되고 페이지 파일에는 들어가지 않아요.</p>
+        <input class="tok" type="password" id="tok" placeholder="GitHub 토큰 붙여넣기 (ghp_로 시작)" autocomplete="off" spellcheck="false">
+        <div class="row"><button type="button" class="btn main" id="bShare">공유 시작</button><button type="button" class="btn" id="bShareStop">공유 끄기</button><button type="button" class="btn" id="bShareLink">보기 주소 복사</button></div>
+        <div class="share-st" id="shareSt">공유 꺼짐</div>
+        <div class="row"><button type="button" class="btn warn" id="bShareDel">공유 기록 완전 삭제</button></div>
         <b>화면 켜두기</b>
         <p>촬영하는 동안 화면이 꺼지지 않게 해요. 화면이 꺼지면 위치 추적도 멈춰요.</p>
         <div class="row"><button type="button" class="btn" id="bWake">화면 켜두기 켜기</button></div>
@@ -205,10 +218,11 @@ const ARRIVE_R = 300;       // 도착 판정 반경(m)
 
 /* ===== 저장 ===== */
 const KEY = "miryang-drone-live-v1";
+const VIEW = new URLSearchParams(location.search).get("view");
 let S = {spots:{}, arrive:{}, coords:{}, track:[]};
-try{ const r = JSON.parse(localStorage.getItem(KEY)||"null"); if(r) S = Object.assign(S, r); }catch(e){}
+if(!VIEW){ try{ const r = JSON.parse(localStorage.getItem(KEY)||"null"); if(r) S = Object.assign(S, r); }catch(e){} }
 let saveT=null;
-function save(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("저장 공간이 부족해요. 경로를 지워 주세요"); } }, 300); }
+function save(){ if(VIEW) return; queueShare(); clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("저장 공간이 부족해요. 경로를 지워 주세요"); } }, 300); }
 
 /* ===== 도우미 ===== */
 const $ = s=>document.querySelector(s);
@@ -234,7 +248,7 @@ const map = L.map("map",{zoomControl:false,attributionControl:true}).setView([35
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
 const planLayer = L.layerGroup().addTo(map);
 const trackLine = L.polyline([], {color:"#1E88FF",weight:4,opacity:.75}).addTo(map);
-let me=null, meAcc=null, meVlos=null, pos=null, follow=false, editMode=false;
+let lastAcc=null, me=null, meAcc=null, meVlos=null, pos=null, follow=false, editMode=false;
 const markers = {};
 
 function drawPlan(){
@@ -293,7 +307,7 @@ function onPosErr(err){
 }
 function onPos(p){
   pos=[p.coords.latitude,p.coords.longitude];
-  const acc=p.coords.accuracy||0;
+  const acc=p.coords.accuracy||0; lastAcc=Math.round(acc);
   $("#gps").textContent="위치 켜짐 ±"+Math.round(acc)+"m"; $("#gps").className="gps ok";
   if(!me){
     me=L.marker(pos,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);
@@ -328,6 +342,7 @@ $("#bannerBtn").addEventListener("click",()=>{$("#banner").classList.remove("sho
 
 /* ===== 체크 ===== */
 function toggleSpot(n){
+  if(VIEW){ toast("보기 전용이라 체크할 수 없어요"); return; }
   if(S.spots[n]){ delete S.spots[n]; toast(CIRC[n]+" 체크 해제"); }
   else{
     S.spots[n]=hm(); toast(CIRC[n]+" "+SPOTS[n].name+" 촬영 완료 "+S.spots[n]);
@@ -435,6 +450,94 @@ $("#bWake").addEventListener("click",async()=>{
   }catch(e){ toast("이 브라우저는 화면 켜두기를 지원하지 않아요"); }
 });
 document.addEventListener("visibilitychange",async()=>{ if(document.visibilityState==="visible" && $("#bWake").classList.contains("main") && !wake){ try{ wake=await navigator.wakeLock.request("screen"); }catch(e){} } });
+
+/* ===== 실시간 공유 (GitHub Gist) ===== */
+const SH_KEY="miryang-drone-share-v1";
+let SH={token:"",gist:"",on:false};
+if(!VIEW){ try{ const r=JSON.parse(localStorage.getItem(SH_KEY)||"null"); if(r) SH=Object.assign(SH,r); }catch(e){} }
+function saveSH(){ try{ localStorage.setItem(SH_KEY, JSON.stringify(SH)); }catch(e){} }
+function shareSt(msg,cls){ const el=$("#shareSt"); if(!el) return; el.textContent=msg; el.className="share-st"+(cls?" "+cls:""); }
+async function gh(method,path,body){
+  const r=await fetch("https://api.github.com"+path,{method,cache:"no-store",headers:{"Authorization":"Bearer "+SH.token,"Accept":"application/vnd.github+json"},body:body?JSON.stringify(body):undefined});
+  if(!r.ok){ const e=new Error(String(r.status)); e.status=r.status; throw e; }
+  return r.status===204?null:r.json();
+}
+function payload(sharing){
+  return JSON.stringify({v:1,sharing:sharing!==false,t:Date.now(),pos:pos?[+pos[0].toFixed(6),+pos[1].toFixed(6)]:null,acc:lastAcc,spots:S.spots,arrive:S.arrive,coords:S.coords,track:S.track.slice(-400).map(p=>[p[0],p[1]])});
+}
+const errMsg = e=> e.status===401?"토큰이 맞지 않아요. 토큰을 다시 붙여넣어 주세요" : e.status===403?"토큰 권한(gist)을 확인해 주세요" : e.status===404?"공유 기록을 찾을 수 없어요. 공유를 다시 시작하세요" : "인터넷 연결이 불안정해요. 다음 전송 때 다시 시도해요";
+let pushing=false, shT=null;
+async function pushShare(final){
+  if(VIEW || !SH.token || !SH.gist || (!SH.on && !final) || pushing) return;
+  pushing=true;
+  try{ await gh("PATCH","/gists/"+SH.gist,{files:{"drone-live.json":{content:payload(!final)}}}); shareSt(final?"공유 꺼짐 (보는 사람 화면에 종료 표시)":"공유 중 · 마지막 전송 "+hm(), final?"":"on"); }
+  catch(e){ shareSt(errMsg(e),"err"); }
+  pushing=false;
+}
+function queueShare(){ if(VIEW||!SH.on) return; clearTimeout(shT); shT=setTimeout(()=>pushShare(),15000); }
+function viewLink(){ return location.origin+location.pathname+"?view="+SH.gist; }
+if(!VIEW){
+  if(SH.token) $("#tok").value=SH.token;
+  if(SH.on) shareSt("공유 중 · 곧 전송해요","on");
+  $("#bShare").addEventListener("click",async()=>{
+    const t=$("#tok").value.trim();
+    if(!t){ toast("GitHub 토큰을 먼저 붙여넣어 주세요"); return; }
+    SH.token=t; saveSH(); shareSt("연결 중…");
+    try{
+      if(!SH.gist){ const g=await gh("POST","/gists",{description:"밀양 드론촬영 실시간 공유",public:false,files:{"drone-live.json":{content:payload()}}}); SH.gist=g.id; }
+      SH.on=true; saveSH(); await pushShare();
+      copy(viewLink(),"공유를 시작했어요. 보기 주소를 복사했으니 카톡으로 보내세요");
+      if(watchId===null) startGPS();
+    }catch(e){ shareSt(errMsg(e),"err"); }
+  });
+  $("#bShareStop").addEventListener("click",async()=>{ if(!SH.on){ toast("공유가 이미 꺼져 있어요"); return; } SH.on=false; saveSH(); await pushShare(true); toast("공유를 껐어요"); });
+  $("#bShareLink").addEventListener("click",()=>{ if(!SH.gist){ toast("공유를 먼저 시작해 주세요"); return; } copy(viewLink(),"보기 주소를 복사했어요"); });
+  armed($("#bShareDel"),"한 번 더 누르면 공유 기록 삭제",async()=>{
+    if(!SH.gist){ toast("삭제할 공유 기록이 없어요"); return; }
+    try{ await gh("DELETE","/gists/"+SH.gist); }catch(e){ if(e.status!==404){ shareSt(errMsg(e),"err"); return; } }
+    SH.gist=""; SH.on=false; saveSH(); shareSt("공유 기록을 삭제했어요. 이전 보기 주소는 더 이상 열리지 않아요");
+  });
+  setInterval(()=>pushShare(), 60000);
+}
+
+/* ===== 보기 전용 모드 ===== */
+let remoteT=0, remoteEnded=false;
+async function pull(){
+  try{
+    const r=await fetch("https://api.github.com/gists/"+encodeURIComponent(VIEW),{cache:"no-store",headers:{"Accept":"application/vnd.github+json"}});
+    if(r.status===404){ $("#gps").textContent="공유가 삭제됐어요"; $("#gps").className="gps no"; return; }
+    if(r.status===403||r.status===429){ $("#gps").textContent="조회 한도 초과 · 잠시 후 자동 재시도"; $("#gps").className="gps no"; return; }
+    const j=await r.json(); const f=j.files&&j.files["drone-live.json"]; if(!f) return;
+    const c=f.truncated ? await (await fetch(f.raw_url,{cache:"no-store"})).text() : f.content;
+    const d=JSON.parse(c);
+    S.spots=d.spots||{}; S.arrive=d.arrive||{}; S.coords=d.coords||{}; S.track=(d.track||[]).map(p=>[p[0],p[1],0]);
+    trackLine.setLatLngs(S.track.map(p=>[p[0],p[1]]));
+    remoteT=d.t||0;
+    if(d.pos){
+      pos=d.pos;
+      if(!me){
+        me=L.marker(pos,{icon:L.divIcon({className:"",html:'<div class="me" style="background:#FF5A3C"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);
+        meVlos=L.circle(pos,{radius:VLOS,color:"#FF5A3C",weight:2,dashArray:"8 6",fill:false,interactive:false}).addTo(map);
+      } else { me.setLatLng(pos); meVlos.setLatLng(pos); }
+      if(follow) map.setView(pos,Math.max(map.getZoom(),13));
+    }
+    drawPlan(); renderAll(); remoteEnded = d.sharing===false; viewStatus();
+  }catch(e){ $("#gps").textContent="불러오기 실패 · 자동 재시도"; $("#gps").className="gps no"; }
+}
+function viewStatus(){
+  const ended=remoteEnded;
+  if(!remoteT) return;
+  const ago=Math.max(0,Math.round((Date.now()-remoteT)/60000));
+  $("#gps").textContent = ended ? "촬영자가 공유를 껐어요 · 마지막 "+fmt(new Date(remoteT).getHours()*60+new Date(remoteT).getMinutes()) : "촬영자 위치 · "+(ago<1?"방금":ago+"분 전")+" 업데이트";
+  $("#gps").className="gps "+(ended||ago>5?"no":"ok");
+}
+if(VIEW){
+  document.body.classList.add("viewer");
+  document.querySelector(".topbar b").textContent="밀양 드론촬영 · 보기 전용";
+  $("#gps").textContent="불러오는 중…";
+  follow=true; $("#bFollow").classList.add("on");
+  pull(); setInterval(pull, 75000); setInterval(viewStatus,30000);
+}
 
 /* ===== 시작 ===== */
 trackLine.setLatLngs(S.track.map(t=>[t[0],t[1]]));
